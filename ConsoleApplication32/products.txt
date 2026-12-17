@@ -1,0 +1,14 @@
+4316
+4301|White paint|White|1L, 4L|13|12
+4302|Black paint|Black|1L, 4L|16|19
+4303|Blue paint |Blue|1L 4L 18L|19|26
+4304|Red paint|Red|1L, 4L|22|9
+4305|Green paint|Green|1L, 4L, 18L|25|16
+4306|Primer|Off-White|4L, 18L|28|23
+4307|Varnish|Clear|1L, 4L|31|6
+4308|Wood stain|Walnut|1L, 4L|34|13
+4309|Paint thinner|Transparent|1L, 5L|37|20
+4310|Brush set|Multi-Color|3-Piece Set|40|27
+4311|Paint roller|White/Blue|9-Inch Roller|43|10
+4312|Protective sheet|Clear/Blue|4m x 5m Roll|46|17
+4315|black paint|black|1l 5l 9l |40|9
