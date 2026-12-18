@@ -3,6 +3,7 @@
 #include <iostream>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 using namespace std;
 
 class Product {
@@ -325,6 +326,295 @@ public:
         in.close();
     }
 };
+
+
+//============================================================================================
+
+
+
+class Order {
+private:
+    int orderId;
+    int customerId;
+    int productId;
+    int quantity;       // quantity originally bought
+    int returnedQty;    // how much of it has been returned so far
+    float unitPrice;    // price at the time of purchase
+    char productName[50];
+    Order* next;
+
+public:
+    Order() : orderId(0), customerId(0), productId(0), quantity(0),
+        returnedQty(0), unitPrice(0.0f), next(NULL) {
+        productName[0] = '\0';
+    }
+
+    Order(int oid, int cid, int pid, const char name[], float price, int qty, int ret)
+        : orderId(oid), customerId(cid), productId(pid), quantity(qty),
+        returnedQty(ret), unitPrice(price), next(NULL) {
+        strncpy(productName, name, 49);
+        productName[49] = '\0';
+    }
+
+    // Getters
+    int getOrderId() const { return orderId; }
+    int getCustomerId() const { return customerId; }
+    int getProductId() const { return productId; }
+    int getQuantity() const { return quantity; }
+    int getReturnedQty() const { return returnedQty; }
+    float getUnitPrice() const { return unitPrice; }
+    const char* getProductName() const { return productName; }
+    Order* getNext() const { return next; }
+
+    // Setters
+    void setReturnedQty(int r) { returnedQty = r; }
+    void setNext(Order* n) { next = n; }
+
+    // Derived values
+    int getRemainingQty() const { return quantity - returnedQty; }   // still owned by customer
+    float getNetTotal() const { return getRemainingQty() * unitPrice; }
+
+    const char* getStatus() const {
+        if (returnedQty == 0) return "Completed";
+        if (returnedQty >= quantity) return "Fully returned";
+        return "Partially returned";
+    }
+};
+
+class OrderManager {
+private:
+    Order* head;
+    int nextOrderId;
+
+    // Reads a whole, non-negative number (readNumber alone accepts 2.5)
+    static int readWhole(const char message[]) {
+        float v = ProductManager::readNumber(message);
+        while (v != (int)v || v > 1000000) {
+            cout << "Please enter a whole number: ";
+            v = ProductManager::readNumber("");
+        }
+        return (int)v;
+    }
+
+    void addToEnd(Order* o) {
+        o->setNext(NULL);
+        if (head == NULL) {
+            head = o;
+            return;
+        }
+        Order* last = head;
+        while (last->getNext() != NULL) {
+            last = last->getNext();
+        }
+        last->setNext(o);
+    }
+
+    Order* findOrder(int orderId) const {
+        for (Order* o = head; o != NULL; o = o->getNext()) {
+            if (o->getOrderId() == orderId) return o;
+        }
+        return NULL;
+    }
+
+public:
+    OrderManager() : head(NULL), nextOrderId(1001) {}
+
+    OrderManager(const OrderManager&) = delete;
+    OrderManager& operator=(const OrderManager&) = delete;
+
+    ~OrderManager() {
+        Order* current = head;
+        while (current != NULL) {
+            Order* toDelete = current;
+            current = current->getNext();
+            delete toDelete;
+        }
+        head = NULL;
+    }
+
+    // ---------------------------- BUY ----------------------------------
+    // Core logic: validates, reduces stock, creates the order node.
+    bool placeOrder(int customerId, ProductManager& products, int productId, int quantity) {
+        if (quantity <= 0) {
+            cout << "Quantity must be at least 1.\n";
+            return false;
+        }
+        Product* p = products.search(productId);
+        if (p == NULL) {
+            cout << "Product ID " << productId << " does not exist.\n";
+            return false;
+        }
+        if (p->getStock() < quantity) {
+            cout << "Not enough stock for " << p->getName()
+                << ". Available: " << p->getStock() << ", requested: " << quantity << endl;
+            return false;
+        }
+
+        products.reduceStock(productId, quantity);
+        Order* o = new Order(nextOrderId++, customerId, productId,
+            p->getName(), p->getPrice(), quantity, 0);
+        addToEnd(o);
+
+        cout << "Purchase successful! Order ID: " << o->getOrderId() << " | "
+            << quantity << " x " << p->getName()
+            << " | Total: " << (quantity * p->getPrice()) << " EGP\n";
+        return true;
+    }
+
+    // Interactive version used by the customer menu. Returns true if an order was made.
+    bool buyProduct(int customerId, ProductManager& products) {
+        int pid = readWhole("Enter product ID: ");
+        int qty = readWhole("Enter quantity: ");
+        return placeOrder(customerId, products, pid, qty);
+    }
+
+    // ---------------------------- RETURN -------------------------------
+    // Core logic: the order must exist, belong to this customer, and qty
+    // cannot exceed what is still un-returned.
+    bool processReturn(int customerId, ProductManager& products, int orderId, int qty) {
+        Order* o = findOrder(orderId);
+        if (o == NULL || o->getCustomerId() != customerId) {
+            cout << "Order " << orderId << " was not found in your orders.\n";
+            return false;
+        }
+        int remaining = o->getRemainingQty();
+        if (remaining == 0) {
+            cout << "This order has already been fully returned.\n";
+            return false;
+        }
+        if (qty <= 0 || qty > remaining) {
+            cout << "Invalid quantity. You can return between 1 and " << remaining
+                << " of this order.\n";
+            return false;
+        }
+        Product* p = products.search(o->getProductId());
+        if (p == NULL) {
+            cout << "This product is no longer in the store, so it cannot be returned.\n";
+            return false;
+        }
+
+        p->setStock(p->getStock() + qty);               // put items back on the shelf
+        o->setReturnedQty(o->getReturnedQty() + qty);   // record the return
+        cout << "Return successful! " << qty << " x " << o->getProductName()
+            << " returned. Refund: " << (qty * o->getUnitPrice()) << " EGP\n";
+        return true;
+    }
+
+    // Interactive version used by the customer menu. Returns true if a return was made.
+    bool returnProduct(int customerId, ProductManager& products) {
+        if (countOrders(customerId) == 0) {
+            cout << "You have no orders to return.\n";
+            return false;
+        }
+        displayReceipt(customerId);
+        int oid = readWhole("Enter the order ID to return from: ");
+        Order* o = findOrder(oid);
+        if (o == NULL || o->getCustomerId() != customerId) {
+            cout << "Order " << oid << " was not found in your orders.\n";
+            return false;
+        }
+        int qty = readWhole("Enter quantity to return: ");
+        return processReturn(customerId, products, oid, qty);
+    }
+
+    // ---------------------------- RECEIPT ------------------------------
+    void displayReceipt(int customerId) const {
+        bool any = false;
+        float grandTotal = 0;
+
+        cout << "\n=========== RECEIPT - Customer " << customerId << " ===========\n";
+        cout << left << setw(8) << "Order" << setw(8) << "Prod" << setw(20) << "Name"
+            << setw(9) << "Unit" << setw(5) << "Qty" << setw(5) << "Ret"
+            << setw(10) << "Total" << "Status\n";
+
+        cout << fixed << setprecision(2);
+        for (Order* o = head; o != NULL; o = o->getNext()) {
+            if (o->getCustomerId() != customerId) continue;
+            cout << left << setw(8) << o->getOrderId()
+                << setw(8) << o->getProductId()
+                << setw(20) << o->getProductName()
+                << setw(9) << o->getUnitPrice()
+                << setw(5) << o->getQuantity()
+                << setw(5) << o->getReturnedQty()
+                << setw(10) << o->getNetTotal()
+                << o->getStatus() << endl;
+            grandTotal += o->getNetTotal();
+            any = true;
+        }
+        if (!any) {
+            cout << "No orders found for this customer.\n";
+        }
+        else {
+            cout << "-----------------------------------------------\n";
+            cout << "Total after returns: " << grandTotal << " EGP\n";
+        }
+        cout.unsetf(ios::fixed);       // restore default number printing
+        cout << setprecision(6) << right;
+    }
+
+    // ------------------------ ADMIN REPORT -----------------------------
+    int countOrders(int customerId) const {
+        int count = 0;
+        for (Order* o = head; o != NULL; o = o->getNext()) {
+            if (o->getCustomerId() == customerId) count++;
+        }
+        return count;
+    }
+
+    void showOrderCount(int customerId) const {
+        cout << "Customer " << customerId << " has made "
+            << countOrders(customerId) << " order(s).\n";
+    }
+
+    // ----------------------------- FILES --------------------------------
+    // Format:  line 1 = next order id
+    //          then:   orderId|customerId|productId|quantity|returned|unitPrice|productName
+    void saveOrders(const char filename[]) const {
+        ofstream out(filename);
+        if (!out) {
+            cout << "Warning: could not save orders to " << filename << endl;
+            return;
+        }
+        out << nextOrderId << endl;
+        for (Order* o = head; o != NULL; o = o->getNext()) {
+            out << o->getOrderId() << "|" << o->getCustomerId() << "|"
+                << o->getProductId() << "|" << o->getQuantity() << "|"
+                << o->getReturnedQty() << "|" << o->getUnitPrice() << "|"
+                << o->getProductName() << endl;
+        }
+        out.close();
+    }
+
+    void loadOrders(const char filename[]) {
+        ifstream in(filename);
+        if (!in) return;                       // first run: no file yet
+
+        int savedNextId;
+        if (!(in >> savedNextId)) {
+            in.close();
+            return;
+        }
+
+        int oid, cid, pid, qty, ret, maxId = 0;
+        float price;
+        char sep, name[50];
+        while (in >> oid >> sep >> cid >> sep >> pid >> sep >> qty >> sep
+            >> ret >> sep >> price >> sep) {
+            in.getline(name, 50);              // rest of the line = product name
+            int len = (int)strlen(name);
+            if (len > 0 && name[len - 1] == '\r') name[len - 1] = '\0';   // Windows line ends
+
+            addToEnd(new Order(oid, cid, pid, name, price, qty, ret));
+            if (oid > maxId) maxId = oid;
+        }
+        nextOrderId = (savedNextId > maxId) ? savedNextId : maxId + 1;
+        in.close();
+    }
+};
+
+
+
+//============================================================================================
 
 int main() {
     const char fileName[] = "products.txt";
